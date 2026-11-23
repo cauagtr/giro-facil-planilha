@@ -988,7 +988,7 @@
     <h1>FOMENTO PARANÁ — Fomento Giro Fácil</h1>
     <span>Processamento Automatizado — FGF</span>
   </div>
-  <span class="header-badge">FGF v3.3</span>
+  <span class="header-badge">FGF v3.4</span>
 </header>
 
 <nav>
@@ -2629,7 +2629,7 @@ function popularSelectsExterna() {
 // Cada envio ACUMULA: o que não vier na planilha continua no sistema.
 function htmlUploadExterna() {
   return `<div class="ext-upload">
-    <div><b>📥 Enviar planilha da Concessão Externa</b><br><span class="ext-sub">Relatório Acompanhamento Projetos (CSV ou Excel). Novas entram, as que já existem são atualizadas e nenhuma sai.</span></div>
+    <div><b>📥 Enviar planilha da Concessão Externa</b><br><span class="ext-sub">Relatório Acompanhamento Projetos (CSV ou Excel). Só entram as fases 1 a 11. Novas entram, as que já existem são atualizadas; a que passar da fase 11 sai.</span></div>
     <label class="btn btn-primary btn-sm" style="cursor:pointer">Escolher arquivo
       <input type="file" id="file-externa" accept=".xlsx,.xls,.csv" style="display:none" onchange="processarConcExterna(this.files[0]); this.value=''"/>
     </label>
@@ -2649,6 +2649,17 @@ function pessoaDaEquipe(nomeCompleto) {
   }
   return null
 }
+
+// ══ FASES QUE ENTRAM NA CONC. EXTERNA ══
+// Só as fases 1 a 11 (pedido da equipe, para a base ficar mais leve).
+// A fase é o número na frente da Situação: "5.1. Anexar..." = fase 5, "12. Anexar..." = fase 12.
+// Situação sem número (Excluído pelo cliente, Arquivado...) também fica de fora.
+const FASE_MAX_EXTERNA = 11
+function faseExterna(etapa) {
+  const m = String(etapa || '').trim().match(/^(\d+)/)
+  return m ? Number(m[1]) : null
+}
+const entraNaExterna = etapa => { const f = faseExterna(etapa); return f !== null && f >= 1 && f <= FASE_MAX_EXTERNA }
 
 function transformarExterna(rows) {
   const iso = d => d ? `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` : null
@@ -2681,8 +2692,10 @@ async function processarConcExterna(file) {
       return
     }
     const vistos = new Set()
-    const linhas = transformarExterna(rows).filter(r => !vistos.has(r.codigo) && vistos.add(r.codigo))
-    if (!linhas.length) { st.innerHTML = `<div class="alert alert-warning">A planilha não tem nenhuma proposta.</div>`; return }
+    const todasDaPlanilha = transformarExterna(rows).filter(r => !vistos.has(r.codigo) && vistos.add(r.codigo))
+    const linhas = todasDaPlanilha.filter(r => entraNaExterna(r.etapa))
+    const foraDaFase = todasDaPlanilha.filter(r => !entraNaExterna(r.etapa))
+    if (!linhas.length) { st.innerHTML = `<div class="alert alert-warning">Nenhuma proposta da planilha está nas fases 1 a ${FASE_MAX_EXTERNA} (${foraDaFase.length.toLocaleString('pt-BR')} ignoradas).</div>`; return }
 
     st.innerHTML = `<div class="alert alert-info"><span class="spinner"></span> Conferindo o que já está no sistema...</div>`
     const existentes = await sbAll('fgf_conc_externa?select=codigo,responsavel,estagiario')
@@ -2706,6 +2719,21 @@ async function processarConcExterna(file) {
       st.innerHTML = `<div class="alert alert-info"><span class="spinner"></span> Salvando ${Math.min(i + 500, corpo.length)}/${corpo.length}...</div>`
       await sb('fgf_conc_externa?on_conflict=codigo', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: corpo.slice(i, i + 500) })
     }
+
+    // Já estava no sistema e agora avançou para a fase 12 ou mais (ou foi arquivada):
+    // sai do sistema, com cópia em backup_excluidas. Senão ficaria parada numa fase antiga.
+    const avancaram = foraDaFase.map(r => r.codigo).filter(c => mapa[c])
+    for (let i = 0; i < avancaram.length; i += 100) {
+      const lote = avancaram.slice(i, i + 100)
+      const filtro = `codigo=in.(${lote.map(c => `"${c}"`).join(',')})`
+      st.innerHTML = `<div class="alert alert-info"><span class="spinner"></span> Tirando ${avancaram.length} que passaram da fase ${FASE_MAX_EXTERNA}...</div>`
+      try {
+        const copias = await sb(`fgf_conc_externa?select=*&${filtro}`)
+        if (copias && copias.length) await sb('backup_excluidas', { method: 'POST', prefer: 'return=minimal',
+          body: copias.map(c => ({ codigo: 'FGF-EXT-' + c.codigo, dados: c })) })
+      } catch(e) {}
+      await sb(`fgf_conc_externa?${filtro}`, { method: 'DELETE', prefer: 'return=minimal' })
+    }
     guardarArquivos([file], 'Concessão Externa')
     try {
       await sb('fgf_historico', { method: 'POST', prefer: 'return=minimal',
@@ -2715,7 +2743,8 @@ async function processarConcExterna(file) {
     const comEquipe = corpo.filter(c => c.responsavel !== 'N/A' || c.estagiario !== 'N/A').length
     st.innerHTML = `<div class="alert alert-success">✅ <b>${corpo.length.toLocaleString('pt-BR')}</b> propostas processadas:
       <b>${novas.toLocaleString('pt-BR')}</b> novas e <b>${(corpo.length - novas).toLocaleString('pt-BR')}</b> atualizadas.
-      ${comEquipe.toLocaleString('pt-BR')} com alguém da equipe e ${(corpo.length - comEquipe).toLocaleString('pt-BR')} ficaram como N/A (analista de fora da equipe ativa ou em branco).</div>`
+      ${comEquipe.toLocaleString('pt-BR')} com alguém da equipe e ${(corpo.length - comEquipe).toLocaleString('pt-BR')} ficaram como N/A (analista de fora da equipe ativa ou em branco).
+      <br>⏭ <b>${foraDaFase.length.toLocaleString('pt-BR')}</b> ignoradas por estarem fora das fases 1 a ${FASE_MAX_EXTERNA}${avancaram.length ? ` · <b>${avancaram.length}</b> que já estavam no sistema saíram (passaram da fase ${FASE_MAX_EXTERNA})` : ''}.</div>`
     showToast(`Concessão Externa: ${corpo.length} propostas processadas`)
     if (ehExterna()) carregarPropostas()
   } catch(e) {
