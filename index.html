@@ -851,6 +851,14 @@
 }
 
   /* Filtros do painel */
+  .ext-proc { display: grid; grid-template-columns: minmax(230px, 320px) 1fr; gap: 18px; align-items: center; }
+  @media (max-width: 700px) { .ext-proc { grid-template-columns: 1fr; } }
+  .ext-proc-dir { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+  .ext-regras { margin: 0; padding-left: 18px; font-size: 13px; color: #475569; line-height: 1.7; }
+  .hist-ext { border: 1px solid #bfdbfe; background: #f8fbff; border-radius: 10px; padding: 14px 16px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .hist-ext .hist-info { flex: 1; min-width: 220px; }
+  .hist-resumo { font-size: 12px; color: #475569; margin-top: 3px; }
+  .hist-acoes { display: flex; gap: 6px; flex-wrap: wrap; }
   .ext-upload { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #f8fafc; border: 1.5px dashed #94a3b8; border-radius: 10px; padding: 12px 16px; margin-bottom: 14px; font-size: 13px; }
   .ext-upload .ext-sub { color: var(--text-muted); font-size: 12px; }
   .ext-upload #ext-status { flex-basis: 100%; }
@@ -988,7 +996,7 @@
     <h1>FOMENTO PARANÁ — Fomento Giro Fácil</h1>
     <span>Processamento Automatizado — FGF</span>
   </div>
-  <span class="header-badge">FGF v3.4</span>
+  <span class="header-badge">FGF v3.5</span>
 </header>
 
 <nav>
@@ -1954,7 +1962,8 @@ function renderProcessar() {
   <div class="card" id="card-resultado" style="display:none;margin-top:16px">
     <div class="card-title">✅ Resultado do Processamento</div>
     <div id="resultado-content"></div>
-  </div>`
+  </div>
+  ${htmlProcessarExterna()}`
 }
 
 function handleDrop(e, tipo) {
@@ -2627,14 +2636,50 @@ function popularSelectsExterna() {
 // Na etapa desde, Situação, Analista Responsável, Correspondente (= agência).
 // CNPJ, e-mail, data de cadastro, faturamento, CNAE e início de atividade NÃO são lidos.
 // Cada envio ACUMULA: o que não vier na planilha continua no sistema.
+// Na aba Conc. Externa fica só um aviso: o envio da planilha é na aba ⚙ Processar
 function htmlUploadExterna() {
   return `<div class="ext-upload">
-    <div><b>📥 Enviar planilha da Concessão Externa</b><br><span class="ext-sub">Relatório Acompanhamento Projetos (CSV ou Excel). Só entram as fases 1 a 11. Novas entram, as que já existem são atualizadas; a que passar da fase 11 sai.</span></div>
-    <label class="btn btn-primary btn-sm" style="cursor:pointer">Escolher arquivo
-      <input type="file" id="file-externa" accept=".xlsx,.xls,.csv" style="display:none" onchange="processarConcExterna(this.files[0]); this.value=''"/>
-    </label>
-    <div id="ext-status"></div>
+    <div><b>📥 Planilha da Concessão Externa</b><br><span class="ext-sub">O envio fica na aba <b>⚙ Processar</b>, junto com as outras planilhas.</span></div>
+    <button class="btn btn-secondary btn-sm" onclick="setTab('processar')">Ir para Processar →</button>
   </div>`
+}
+
+// Card da Concessão Externa na aba Processar (processa separado das 3 planilhas do dia)
+let arquivoExterna = null
+function htmlProcessarExterna() {
+  return `
+  <div class="card" style="margin-top:16px">
+    <div class="card-title">🏛 Concessão Externa<span class="ajuda ajuda-baixo ajuda-dir" data-ajuda="Planilha Relatorio Acompanhamento Projetos. Processa separado das planilhas do dia. So entram as fases 1 a 11. O analista/estagiario e o do PRIMEIRO processamento: nos envios seguintes ele nao muda, mesmo que mude na planilha.">?</span></div>
+    <div class="ext-proc">
+      <div class="input-file-area" id="drop-externa" onclick="document.getElementById('file-externa').click()"
+        ondragover="event.preventDefault();this.classList.add('over')"
+        ondragleave="this.classList.remove('over')"
+        ondrop="event.preventDefault();this.classList.remove('over');selecionarExterna(event.dataTransfer.files[0])">
+        <input type="file" id="file-externa" accept=".xlsx,.xls,.csv" onchange="selecionarExterna(this.files[0]); this.value=''"/>
+        <div class="file-icon">🏛</div>
+        <div class="file-label-main">Clique ou arraste</div>
+        <div class="file-label-sub">Relatório Acompanhamento Projetos · .xlsx, .xls ou .csv</div>
+        <div class="file-name" id="nome-externa"></div>
+      </div>
+      <div class="ext-proc-dir">
+        <ul class="ext-regras">
+          <li>Só entram as <b>fases 1 a 11</b>; a que passar da 11 sai do sistema.</li>
+          <li>🔒 O <b>responsável é o do primeiro processamento</b> e não muda nos envios seguintes.</li>
+          <li>Nenhuma proposta sai por não vir na planilha.</li>
+          <li>A planilha fica guardada no <b>🕒 Histórico</b> para download.</li>
+        </ul>
+        <button class="btn btn-primary" id="btn-externa" onclick="processarConcExterna(arquivoExterna)" disabled>⚡ Processar Concessão Externa</button>
+      </div>
+    </div>
+    <div id="ext-status" style="margin-top:12px"></div>
+  </div>`
+}
+function selecionarExterna(file) {
+  if (!file) return
+  arquivoExterna = file
+  document.getElementById('nome-externa').textContent = '📄 ' + file.name
+  document.getElementById('btn-externa').disabled = false
+  document.getElementById('ext-status').innerHTML = ''
 }
 
 // Nome da planilha ("Cicera Andressa Pereira") → pessoa ATIVA da equipe do Giro Fácil.
@@ -2703,14 +2748,23 @@ async function processarConcExterna(file) {
     ;(existentes || []).forEach(p => { mapa[String(p.codigo).trim()] = p })
     const vale = v => v && String(v).trim() && String(v).trim() !== 'N/A'
     const agora = new Date().toISOString()
-    let novas = 0
+    let novas = 0, trocaramNaPlanilha = 0
     const corpo = linhas.map(r => {
       const ja = mapa[r.codigo]
       if (!ja) novas++
       const doArq = r._pessoa || {}
-      // O que já foi atribuído no sistema MANDA; a planilha só preenche o que está vazio
-      const resp = ja && vale(ja.responsavel) ? normalizarPessoa(ja.responsavel) : (doArq.papel === 'analista' ? doArq.nome : 'N/A')
-      const est = ja && vale(ja.estagiario) ? normalizarPessoa(ja.estagiario) : (doArq.papel === 'estagiario' ? doArq.nome : 'N/A')
+      // RESPONSÁVEL FIXO: quem veio na planilha no PRIMEIRO processamento fica para sempre.
+      // Nos envios seguintes a planilha atualiza etapa, valor etc., mas NUNCA o analista/estagiário,
+      // mesmo que lá o responsável tenha mudado. (Troca feita à mão na tela continua valendo.)
+      let resp, est
+      if (ja) {
+        resp = vale(ja.responsavel) ? normalizarPessoa(ja.responsavel) : 'N/A'
+        est  = vale(ja.estagiario)  ? normalizarPessoa(ja.estagiario)  : 'N/A'
+        if (doArq.nome && doArq.nome !== (doArq.papel === 'analista' ? resp : est)) trocaramNaPlanilha++
+      } else {
+        resp = doArq.papel === 'analista' ? doArq.nome : 'N/A'
+        est  = doArq.papel === 'estagiario' ? doArq.nome : 'N/A'
+      }
       const { _pessoa, ...dados } = r
       return { ...dados, responsavel: resp, responsavel_final: resp, estagiario: est, atualizado_em: agora }
     })
@@ -2734,19 +2788,26 @@ async function processarConcExterna(file) {
       } catch(e) {}
       await sb(`fgf_conc_externa?${filtro}`, { method: 'DELETE', prefer: 'return=minimal' })
     }
-    guardarArquivos([file], 'Concessão Externa')
+    st.innerHTML = `<div class="alert alert-info"><span class="spinner"></span> Guardando a cópia da planilha...</div>`
+    await guardarArquivos([file], 'Concessão Externa')
+    const resumoExt = `${corpo.length} processadas · ${novas} novas · ${corpo.length - novas} atualizadas · ${foraDaFase.length} fora das fases 1 a ${FASE_MAX_EXTERNA}` +
+      (avancaram.length ? ` · ${avancaram.length} saíram` : '') + (trocaramNaPlanilha ? ` · ${trocaramNaPlanilha} com responsável mantido` : '')
     try {
       await sb('fgf_historico', { method: 'POST', prefer: 'return=minimal',
-        body: { arquivos_enviados: ['Conc. Externa · ' + file.name], turno: turnoAtual, total_propostas: corpo.length } })
+        body: { arquivos_enviados: ['Conc. Externa · ' + file.name, 'resumo: ' + resumoExt], turno: turnoAtual, total_propostas: corpo.length } })
     } catch(e) {}
 
     const comEquipe = corpo.filter(c => c.responsavel !== 'N/A' || c.estagiario !== 'N/A').length
     st.innerHTML = `<div class="alert alert-success">✅ <b>${corpo.length.toLocaleString('pt-BR')}</b> propostas processadas:
       <b>${novas.toLocaleString('pt-BR')}</b> novas e <b>${(corpo.length - novas).toLocaleString('pt-BR')}</b> atualizadas.
       ${comEquipe.toLocaleString('pt-BR')} com alguém da equipe e ${(corpo.length - comEquipe).toLocaleString('pt-BR')} ficaram como N/A (analista de fora da equipe ativa ou em branco).
-      <br>⏭ <b>${foraDaFase.length.toLocaleString('pt-BR')}</b> ignoradas por estarem fora das fases 1 a ${FASE_MAX_EXTERNA}${avancaram.length ? ` · <b>${avancaram.length}</b> que já estavam no sistema saíram (passaram da fase ${FASE_MAX_EXTERNA})` : ''}.</div>`
+      <br>⏭ <b>${foraDaFase.length.toLocaleString('pt-BR')}</b> ignoradas por estarem fora das fases 1 a ${FASE_MAX_EXTERNA}${avancaram.length ? ` · <b>${avancaram.length}</b> que já estavam no sistema saíram (passaram da fase ${FASE_MAX_EXTERNA})` : ''}.
+      ${trocaramNaPlanilha ? `<br>🔒 <b>${trocaramNaPlanilha}</b> vieram com outro responsável na planilha — ficou o do primeiro processamento.` : ''}
+      <br>📁 A planilha ficou guardada no <b>🕒 Histórico</b> para download.</div>`
     showToast(`Concessão Externa: ${corpo.length} propostas processadas`)
     if (ehExterna()) carregarPropostas()
+    arquivoExterna = null
+    const nm = document.getElementById('nome-externa'); if (nm) nm.textContent = ''
   } catch(e) {
     console.error(e)
     const semTabela = /fgf_conc_externa/.test(String(e.message))
@@ -4964,6 +5025,10 @@ function exportarPainelPDF() {
 function renderHistorico() {
   document.getElementById('view-historico').innerHTML = `
   <div class="card">
+    <div class="card-title">🏛 Último processamento da Concessão Externa</div>
+    <div id="hist-ultima-externa"><div class="empty"><div class="empty-icon">⏳</div><p>Carregando...</p></div></div>
+  </div>
+  <div class="card" style="margin-top:16px">
     <div class="card-title">🕒 Histórico de Processamentos</div>
     <div id="lista-historico"><div class="empty"><div class="empty-icon">⏳</div><p>Carregando...</p></div></div>
   </div>
@@ -5016,26 +5081,75 @@ async function baixarArquivoEnviado(id) {
   } catch(e) { showToast('Erro ao baixar: ' + e.message, 'error') }
 }
 
+// Partes de um registro do histórico: arquivos, resumo e se é da Concessão Externa
+const PREFIXO_EXT = 'Conc. Externa · '
+function partesHistorico(h) {
+  const itens = h.arquivos_enviados || []
+  const resumo = (itens.find(x => String(x).startsWith('resumo: ')) || '').replace('resumo: ', '')
+  const arquivos = itens.filter(x => !String(x).startsWith('resumo: '))
+  const externa = arquivos.some(x => String(x).startsWith(PREFIXO_EXT))
+  return { resumo, externa, nomes: arquivos.map(x => String(x).replace(PREFIXO_EXT, '')), arquivos }
+}
+// Acha a cópia guardada de cada planilha do processamento (mesmo nome, enviada até 15 min antes/depois)
+function copiasDoProcessamento(h, guardados) {
+  const t = new Date(h.criado_em).getTime()
+  const { nomes } = partesHistorico(h)
+  const usados = new Set()
+  return nomes.map(n => {
+    const a = (guardados || []).find(g => !usados.has(g.id) && g.nome === n && Math.abs(new Date(g.criado_em).getTime() - t) < 15 * 60000)
+    if (a) usados.add(a.id)
+    return a ? { nome: n, id: a.id } : null
+  }).filter(Boolean)
+}
+const botoesBaixar = copias => copias.map(c => `<button class="btn btn-secondary btn-sm" onclick="baixarArquivoEnviado(${c.id})" title="Baixar ${esc(c.nome)}">⬇ ${esc(c.nome)}</button>`).join('')
+
 async function carregarHistorico() {
   carregarArquivosEnviados()
+  let guardados = []
+  try { guardados = await sbAll('arquivos_enviados?select=id,criado_em,nome,origem&origem=like.FGF*&order=criado_em.desc') || [] } catch(e) {}
   try {
     const data = await sb('fgf_historico?select=*&order=criado_em.desc&limit=50')
     const lista = data || []
+    const fmt = iso => { const dt = new Date(iso); return `${dt.toLocaleDateString('pt-BR', {day:'2-digit',month:'2-digit',year:'numeric'})} às ${dt.toLocaleTimeString('pt-BR', {hour:'2-digit',minute:'2-digit'})}` }
+
+    // Destaque: último processamento da Concessão Externa
+    const elExt = document.getElementById('hist-ultima-externa')
+    const ultExt = lista.find(h => partesHistorico(h).externa)
+    if (elExt) {
+      if (!ultExt) {
+        elExt.innerHTML = `<div class="empty"><div class="empty-icon">📭</div><p>A Concessão Externa ainda não foi processada. Envie a planilha na aba ⚙ Processar.</p></div>`
+      } else {
+        const pt = partesHistorico(ultExt)
+        const copias = copiasDoProcessamento(ultExt, guardados)
+        const dias = Math.floor((Date.now() - new Date(ultExt.criado_em).getTime()) / 86400000)
+        elExt.innerHTML = `<div class="hist-ext">
+          <div class="hist-icon">🏛</div>
+          <div class="hist-info">
+            <div class="hist-data">${fmt(ultExt.criado_em)} <span style="font-weight:500;color:var(--text-muted);font-size:12px">${dias === 0 ? '(hoje)' : dias === 1 ? '(ontem)' : `(há ${dias} dias)`}</span></div>
+            <div class="hist-detalhe">${esc(pt.nomes.join(', '))}</div>
+            ${pt.resumo ? `<div class="hist-resumo">${esc(pt.resumo)}</div>` : ''}
+          </div>
+          <span class="hist-badge">${ultExt.total_propostas || 0} propostas</span>
+          <div class="hist-acoes">${copias.length ? botoesBaixar(copias) : '<span style="font-size:12px;color:var(--text-muted)">cópia da planilha não encontrada</span>'}</div>
+        </div>`
+      }
+    }
+
     if (!lista.length) {
       document.getElementById('lista-historico').innerHTML = `<div class="empty"><div class="empty-icon">📭</div><p>Nenhum processamento realizado ainda.</p></div>`
       return
     }
     document.getElementById('lista-historico').innerHTML = lista.map(h => {
-      const dt = new Date(h.criado_em)
-      const dataFmt = dt.toLocaleDateString('pt-BR', {day:'2-digit',month:'2-digit',year:'numeric'})
-      const horaFmt = dt.toLocaleTimeString('pt-BR', {hour:'2-digit',minute:'2-digit'})
-      const arqs = (h.arquivos_enviados || []).join(', ')
+      const pt = partesHistorico(h)
+      const copias = copiasDoProcessamento(h, guardados)
       return `<div class="hist-item">
-        <div class="hist-icon">📊</div>
+        <div class="hist-icon">${pt.externa ? '🏛' : '📊'}</div>
         <div class="hist-info">
-          <div class="hist-data">${dataFmt} às ${horaFmt}</div>
-          <div class="hist-detalhe">${arqs || 'Arquivos não registrados'}</div>
+          <div class="hist-data">${fmt(h.criado_em)}${pt.externa ? ' <span class="tag-filtro">Conc. Externa</span>' : ''}</div>
+          <div class="hist-detalhe">${esc(pt.nomes.join(', ')) || 'Arquivos não registrados'}</div>
+          ${pt.resumo ? `<div class="hist-resumo">${esc(pt.resumo)}</div>` : ''}
         </div>
+        <div class="hist-acoes">${botoesBaixar(copias)}</div>
         <span class="hist-badge">${h.total_propostas || 0} propostas</span>
       </div>`
     }).join('')
