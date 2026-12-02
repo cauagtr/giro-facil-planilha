@@ -996,7 +996,7 @@
     <h1>FOMENTO PARANÁ — Fomento Giro Fácil</h1>
     <span>Processamento Automatizado — FGF</span>
   </div>
-  <span class="header-badge">FGF v3.5</span>
+  <span class="header-badge">FGF v3.6</span>
 </header>
 
 <nav>
@@ -2649,7 +2649,7 @@ let arquivoExterna = null
 function htmlProcessarExterna() {
   return `
   <div class="card" style="margin-top:16px">
-    <div class="card-title">🏛 Concessão Externa<span class="ajuda ajuda-baixo ajuda-dir" data-ajuda="Planilha Relatorio Acompanhamento Projetos. Processa separado das planilhas do dia. So entram as fases 1 a 11. O analista/estagiario e o do PRIMEIRO processamento: nos envios seguintes ele nao muda, mesmo que mude na planilha.">?</span></div>
+    <div class="card-title">🏛 Concessão Externa<span class="ajuda ajuda-baixo ajuda-dir" data-ajuda="Planilha Relatorio Acompanhamento Projetos. Processa separado das planilhas do dia. So entram as fases 1 a 11. Proposta que estava no sistema e nao vier na planilha sai da lista (fica em Arquivadas) e volta sozinha se aparecer de novo. Envie sempre a planilha completa, sem filtro. O analista/estagiario e o do PRIMEIRO processamento: nos envios seguintes ele nao muda, mesmo que mude na planilha.">?</span></div>
     <div class="ext-proc">
       <div class="input-file-area" id="drop-externa" onclick="document.getElementById('file-externa').click()"
         ondragover="event.preventDefault();this.classList.add('over')"
@@ -2743,7 +2743,10 @@ async function processarConcExterna(file) {
     if (!linhas.length) { st.innerHTML = `<div class="alert alert-warning">Nenhuma proposta da planilha está nas fases 1 a ${FASE_MAX_EXTERNA} (${foraDaFase.length.toLocaleString('pt-BR')} ignoradas).</div>`; return }
 
     st.innerHTML = `<div class="alert alert-info"><span class="spinner"></span> Conferindo o que já está no sistema...</div>`
-    const existentes = await sbAll('fgf_conc_externa?select=codigo,responsavel,estagiario')
+    // (saiu_da_planilha vem do SQL fgf_externa_saiu_da_planilha.sql; sem ele, segue sem essa parte)
+    let temSaiu = true, existentes
+    try { existentes = await sbAll('fgf_conc_externa?select=codigo,responsavel,estagiario,arquivada,saiu_da_planilha') }
+    catch(e) { temSaiu = false; existentes = await sbAll('fgf_conc_externa?select=codigo,responsavel,estagiario,arquivada') }
     const mapa = {}
     ;(existentes || []).forEach(p => { mapa[String(p.codigo).trim()] = p })
     const vale = v => v && String(v).trim() && String(v).trim() !== 'N/A'
@@ -2788,10 +2791,34 @@ async function processarConcExterna(file) {
       } catch(e) {}
       await sb(`fgf_conc_externa?${filtro}`, { method: 'DELETE', prefer: 'return=minimal' })
     }
+    // NÃO VEIO NA PLANILHA (ex.: arquivada no FomentoNet e o relatório deixou de trazer):
+    // sai da lista e do painel — fica em 📦 Arquivadas com o selo "saiu da planilha".
+    // Se voltar a aparecer numa planilha, volta sozinha. Arquivada à mão continua arquivada.
+    const naPlanilha = new Set(todasDaPlanilha.map(r => r.codigo))
+    const hojeExt = new Date().toISOString().slice(0, 10)
+    let sumiram = [], voltaram = []
+    if (temSaiu) {
+      sumiram = (existentes || []).filter(p => !p.arquivada && !naPlanilha.has(String(p.codigo).trim())).map(p => String(p.codigo).trim())
+      voltaram = (existentes || []).filter(p => p.arquivada && p.saiu_da_planilha && entraNaExterna((linhas.find(l => l.codigo === String(p.codigo).trim()) || {}).etapa)).map(p => String(p.codigo).trim())
+      const ativasAntes = (existentes || []).filter(p => !p.arquivada).length || 1
+      if (sumiram.length > 20 && sumiram.length / ativasAntes > 0.2 &&
+          !confirm(`${sumiram.length} propostas da Concessão Externa não vieram nesta planilha (${Math.round(sumiram.length / ativasAntes * 100)}% das que estão no sistema).\n\nConfira se a planilha está completa (sem filtro).\n\nOK = tirar essas propostas da lista (ficam em 📦 Arquivadas, dá para desfazer)\nCancelar = manter todas por enquanto`)) sumiram = []
+      const marcar = async (codigos, corpoPatch, msg) => {
+        for (let i = 0; i < codigos.length; i += 100) {
+          st.innerHTML = `<div class="alert alert-info"><span class="spinner"></span> ${msg} ${Math.min(i + 100, codigos.length)}/${codigos.length}...</div>`
+          const lote = codigos.slice(i, i + 100)
+          await sb(`fgf_conc_externa?codigo=in.(${lote.map(c => `"${c}"`).join(',')})`, { method: 'PATCH', prefer: 'return=minimal', body: corpoPatch })
+        }
+      }
+      if (sumiram.length) await marcar(sumiram, { arquivada: true, saiu_da_planilha: hojeExt }, 'Tirando as que não vieram na planilha')
+      if (voltaram.length) await marcar(voltaram, { arquivada: false, saiu_da_planilha: null }, 'Devolvendo as que voltaram à planilha')
+    }
+
     st.innerHTML = `<div class="alert alert-info"><span class="spinner"></span> Guardando a cópia da planilha...</div>`
     await guardarArquivos([file], 'Concessão Externa')
     const resumoExt = `${corpo.length} processadas · ${novas} novas · ${corpo.length - novas} atualizadas · ${foraDaFase.length} fora das fases 1 a ${FASE_MAX_EXTERNA}` +
-      (avancaram.length ? ` · ${avancaram.length} saíram` : '') + (trocaramNaPlanilha ? ` · ${trocaramNaPlanilha} com responsável mantido` : '')
+      (avancaram.length ? ` · ${avancaram.length} saíram` : '') + (sumiram.length ? ` · ${sumiram.length} não vieram (arquivadas)` : '') +
+      (voltaram.length ? ` · ${voltaram.length} voltaram` : '') + (trocaramNaPlanilha ? ` · ${trocaramNaPlanilha} com responsável mantido` : '')
     try {
       await sb('fgf_historico', { method: 'POST', prefer: 'return=minimal',
         body: { arquivos_enviados: ['Conc. Externa · ' + file.name, 'resumo: ' + resumoExt], turno: turnoAtual, total_propostas: corpo.length } })
@@ -2802,6 +2829,9 @@ async function processarConcExterna(file) {
       <b>${novas.toLocaleString('pt-BR')}</b> novas e <b>${(corpo.length - novas).toLocaleString('pt-BR')}</b> atualizadas.
       ${comEquipe.toLocaleString('pt-BR')} com alguém da equipe e ${(corpo.length - comEquipe).toLocaleString('pt-BR')} ficaram como N/A (analista de fora da equipe ativa ou em branco).
       <br>⏭ <b>${foraDaFase.length.toLocaleString('pt-BR')}</b> ignoradas por estarem fora das fases 1 a ${FASE_MAX_EXTERNA}${avancaram.length ? ` · <b>${avancaram.length}</b> que já estavam no sistema saíram (passaram da fase ${FASE_MAX_EXTERNA})` : ''}.
+      ${sumiram.length ? `<br>📤 <b>${sumiram.length}</b> que estavam no sistema não vieram nesta planilha (ex.: arquivadas no FomentoNet): saíram da lista e do painel e ficam em <b>📦 Arquivadas</b>. Se voltarem numa planilha, voltam sozinhas.` : ''}
+      ${voltaram.length ? `<br>↩ <b>${voltaram.length}</b> que tinham saído voltaram a aparecer na planilha e voltaram para a lista.` : ''}
+      ${!temSaiu ? `<br>⚠️ Para tirar sozinho as propostas que não vêm mais na planilha, rode o SQL <b>fgf_externa_saiu_da_planilha.sql</b> no Supabase.` : ''}
       ${trocaramNaPlanilha ? `<br>🔒 <b>${trocaramNaPlanilha}</b> vieram com outro responsável na planilha — ficou o do primeiro processamento.` : ''}
       <br>📁 A planilha ficou guardada no <b>🕒 Histórico</b> para download.</div>`
     showToast(`Concessão Externa: ${corpo.length} propostas processadas`)
@@ -3287,7 +3317,7 @@ function renderTabelaPropostas() {
       <td class="check-col"><input type="checkbox" class="row-check" ${estaSel?'checked':''} onclick="toggleSelecionada('${p.codigo}', this.checked)"/></td>
       ${respCell}
       ${estCell}
-      <td class="td-cnpj" style="font-weight:700">${p.transferencia ? '<span class="selo-transf" title="Recebida por transferência">⇄</span> ' : ''}${esc(p.codigo)||'—'}${p.arquivada && p.saiu_da_planilha ? `<span title="Saiu da carteira em ${formatData(p.saiu_da_planilha)}: não veio no Andamento, no Concedido nem no Recusado (provável transferência para outra agência)" style="display:inline-block;margin-left:5px;font-size:9.5px;font-weight:700;background:#FFF7ED;color:#C2410C;border:1px solid #FDBA74;border-radius:10px;padding:1px 6px;font-family:inherit">📤 saiu da planilha</span>` : ''}</td>
+      <td class="td-cnpj" style="font-weight:700">${p.transferencia ? '<span class="selo-transf" title="Recebida por transferência">⇄</span> ' : ''}${esc(p.codigo)||'—'}${p.arquivada && p.saiu_da_planilha ? `<span title="${ehExterna() ? `Saiu da lista em ${formatData(p.saiu_da_planilha)}: não veio na planilha da Concessão Externa (ex.: arquivada no FomentoNet)` : `Saiu da carteira em ${formatData(p.saiu_da_planilha)}: não veio no Andamento, no Concedido nem no Recusado (provável transferência para outra agência)`}" style="display:inline-block;margin-left:5px;font-size:9.5px;font-weight:700;background:#FFF7ED;color:#C2410C;border:1px solid #FDBA74;border-radius:10px;padding:1px 6px;font-family:inherit">📤 saiu da planilha</span>` : ''}</td>
       <td class="td-nome" title="${esc(p.nome||'')}">${p.nome
         ? `${esc(p.nome)} <span onclick="editarNome('${p.codigo}')" title="Editar nome" style="cursor:pointer;color:#94a3b8;font-size:11px">✎</span>`
         : `<span onclick="editarNome('${p.codigo}')" title="Digitar o nome do cliente" style="cursor:pointer;color:#94a3b8;font-style:italic;font-size:12px;font-weight:400">+ adicionar nome</span>`}</td>
