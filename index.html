@@ -104,7 +104,8 @@
   .autor-linha select.faltando { border-color: #dc2626; background: #fef2f2; }
   .selo-transf { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: #EDE9FE; color: #6D28D9; font-size: 11px; font-weight: 700; vertical-align: middle; }
   .obs-cell.vazia { color: #b6bdc7; font-style: italic; }
-  .obs-cell .obs-edit { float: right; margin-left: 6px; color: #94a3b8; font-size: 11px; }
+  .obs-cell .obs-edit { float: right; margin-left: 6px; color: #64748b; font-size: 14px; font-weight: 800; line-height: 1; }
+  .obs-cell:hover .obs-edit { color: #4f46e5; }
   /* Com table-layout:fixed, quem tem nowrap transborda por cima da coluna do
      lado. A regra passa a ser: todo conteudo quebra dentro da propria celula. */
   tbody td { vertical-align: middle; overflow: hidden; }
@@ -347,6 +348,14 @@
   .modal-info { font-size: 12px; color: var(--text-muted); margin-bottom: 12px; }
   textarea { width: 100%; border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; font-family: 'IBM Plex Sans', sans-serif; font-size: 13px; resize: vertical; min-height: 100px; }
   textarea:focus { outline: none; border-color: var(--azul); }
+  .obs-historico { max-height: 300px; overflow-y: auto; margin-bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .obs-msg { background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 12.5px; color: #475569; white-space: pre-wrap; word-break: break-word; }
+  .obs-msg.atual { background: #eef2ff; border-color: #c7d2fe; color: #1e293b; }
+  .obs-msg .obs-msg-cab { font-size: 11px; color: #64748b; margin-bottom: 2px; white-space: normal; }
+  .obs-msg .obs-msg-cab b { color: #0f172a; }
+  .obs-msg .obs-msg-tag { float: right; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: #4f46e5; }
+  .obs-vazio { font-size: 12.5px; color: #94a3b8; font-style: italic; padding: 6px 2px; }
+  .obs-cell .obs-qtd { display: block; margin-top: 2px; font-size: 10.5px; color: #94a3b8; font-weight: 600; }
   .obs-antiga { background: #f8fafc; border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; font-size: 12px; color: var(--text-muted); margin-bottom: 12px; max-height: 80px; overflow-y: auto; }
 
   /* HISTÓRICO */
@@ -996,7 +1005,7 @@
     <h1>FOMENTO PARANÁ — Fomento Giro Fácil</h1>
     <span>Processamento Automatizado — FGF</span>
   </div>
-  <span class="header-badge">FGF v3.6</span>
+  <span class="header-badge">FGF v3.7</span>
 </header>
 
 <nav>
@@ -1062,21 +1071,18 @@
 
 <div class="modal-overlay" id="modal-obs" style="display:none" onclick="fecharModal(event)">
   <div class="modal-box" onclick="event.stopPropagation()">
-    <div class="modal-title" id="modal-title">Observação</div>
+    <div class="modal-title" id="modal-title">Comentários</div>
     <div class="modal-info" id="modal-info"></div>
-    <div style="margin-bottom:10px">
-      <label style="font-size:12px;color:var(--text-muted);margin-bottom:4px">Observação anterior</label>
-      <div class="obs-antiga" id="modal-obs-antiga">—</div>
-    </div>
+    <div class="obs-historico" id="modal-obs-hist"></div>
     <div class="autor-linha">
       <label for="modal-autor" style="margin:0;white-space:nowrap;font-weight:600">✍️ Quem está escrevendo?</label>
       <select id="modal-autor" onchange="this.classList.remove('faltando')"></select>
     </div>
-    <label style="margin-bottom:6px">Nova observação</label>
-    <textarea id="modal-textarea" rows="4" placeholder="Digite a observação..."></textarea>
+    <label style="margin-bottom:6px">Novo comentário</label>
+    <textarea id="modal-textarea" rows="3" placeholder="Escreva o novo comentário… (o atual continua guardado acima)"></textarea>
     <div style="display:flex;gap:10px;margin-top:16px;justify-content:flex-end">
       <button class="btn btn-secondary" onclick="fecharModal()">Cancelar</button>
-      <button class="btn btn-primary" onclick="salvarObservacao()" id="btn-salvar-obs">Salvar</button>
+      <button class="btn btn-primary" onclick="salvarObservacao()" id="btn-salvar-obs">＋ Adicionar comentário</button>
     </div>
   </div>
 </div>
@@ -1171,6 +1177,20 @@ function obsComAutor(txt, por) {
 function htmlObs(p) {
   const { autor, resto } = obsComAutor(p.observacao, p.observacao_por)
   return `<span class="obs-data">${dataObs(p.observacao_em)}</span>${autor ? `<span class="obs-autor">${esc(autor)}</span> - ` : ''}${esc(resto)}`
+}
+// Comentários antigos da proposta, do mais velho para o mais novo.
+// Coluna observacoes_hist (lista). Se o SQL ainda não foi rodado, usa a única
+// "observação anterior" que o sistema guardava antes.
+function historicoObs(p) {
+  if (Array.isArray(p.observacoes_hist) && p.observacoes_hist.length) return p.observacoes_hist.filter(h => h && String(h.texto || '').trim())
+  if (Array.isArray(p.observacoes_hist)) return []
+  return (p.observacoes_anteriores || '').trim() ? [{ texto: p.observacoes_anteriores, por: p.observacao_anterior_por || null, em: null }] : []
+}
+function dataHoraObs(v) {
+  if (!v) return ''
+  const d = new Date(v)
+  if (isNaN(d.getTime())) return ''
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 }
 function textoObs(p) {
   if (!(p.observacao || '').trim()) return ''
@@ -3298,10 +3318,12 @@ function renderTabelaPropostas() {
 
     // A observacao aparece escrita na propria celula e abre o editor no clique.
     const obs = (p.observacao || '').trim()
-    const obsCell = `<td><div class="obs-cell${obs ? '' : ' vazia'}" title="Clique para editar"
+    const qtdAnt = historicoObs(p).length
+    const obsCell = `<td><div class="obs-cell${obs ? '' : ' vazia'}" title="Clique para ver os comentários e adicionar um novo"
         onclick="abrirModal('${p.codigo}')">
-        <span class="obs-edit">✏</span>
-        <div class="obs-txt">${obs ? htmlObs(p) : '+ adicionar observação'}</div>
+        <span class="obs-edit">＋</span>
+        <div class="obs-txt">${obs ? htmlObs(p) : 'adicionar comentário'}</div>
+        ${qtdAnt ? `<span class="obs-qtd">+${qtdAnt} anterior${qtdAnt > 1 ? 'es' : ''}</span>` : ''}
       </div></td>`
 
     const etapasFin = ['concedido','excluído','excluido','recusado']
@@ -3495,7 +3517,7 @@ function montarGridResp(respAtual) {
 }
 
 function fecharModalResp(e) {
-  if (e && e.target !== document.getElementById('modal-resp')) return
+  if (e && !cliqueForaDaJanela(e, 'modal-resp')) return
   document.getElementById('modal-resp').style.display = 'none'
   modalRespCodigo = null
   modalRespLote = false
@@ -3595,6 +3617,20 @@ async function atribuirResponsavel(codigo, resp, selectEl) {
 }
 
 // ============================================================
+// JANELAS: SÓ FECHA SE O CLIQUE COMEÇOU NO FUNDO
+// ============================================================
+// No Chrome, apertar o mouse dentro da caixa de texto e soltar no fundo escuro
+// (o que acontece ao selecionar o texto arrastando rápido) conta como "clique no
+// fundo" e fechava a janela. Agora só fecha se o mouse APERTOU e SOLTOU no fundo.
+let _alvoMouseDown = null
+document.addEventListener('mousedown', e => { _alvoMouseDown = e.target }, true)
+document.addEventListener('touchstart', e => { _alvoMouseDown = e.target }, { capture: true, passive: true })
+function cliqueForaDaJanela(e, id) {
+  const fundo = document.getElementById(id)
+  return e.target === fundo && _alvoMouseDown === fundo
+}
+
+// ============================================================
 // MODAL OBSERVAÇÃO
 // ============================================================
 // Recebe so o codigo e busca o resto na lista carregada. Antes o texto ia
@@ -3602,14 +3638,23 @@ async function atribuirResponsavel(codigo, resp, selectEl) {
 function abrirModal(codigo) {
   const p = todasPropostas.find(x => String(x.codigo) === String(codigo)) || {}
   modalCodigo = codigo
-  document.getElementById('modal-title').textContent = 'Observação'
+  document.getElementById('modal-title').textContent = 'Comentários'
   document.getElementById('modal-info').textContent = p.nome
     ? `${p.nome} — Código ${codigo}`
     : `Código da Operação: ${codigo}`
-  const ant = obsComAutor(p.observacoes_anteriores, p.observacao_anterior_por)
-  document.getElementById('modal-obs-antiga').innerHTML = (p.observacoes_anteriores || '').trim()
-    ? (ant.autor ? `<b style="color:#0f172a">${esc(ant.autor)}</b> - ` : '') + esc(ant.resto) : '—'
-  document.getElementById('modal-textarea').value = p.observacao || ''
+  // Comentários antigos em cima (do mais velho para o mais novo), o atual por
+  // último e destacado. Ninguém edita: quem tem algo a dizer adiciona um novo.
+  const msgObs = (texto, por, em, atual) => {
+    const { autor, resto } = obsComAutor(texto, por)
+    const quando = dataHoraObs(em)
+    return `<div class="obs-msg${atual ? ' atual' : ''}">${atual ? '<span class="obs-msg-tag">atual</span>' : ''}<div class="obs-msg-cab">${autor ? `<b>${esc(autor)}</b>` : '<b>—</b>'}${quando ? ' · ' + quando : ''}</div>${esc(resto)}</div>`
+  }
+  const hist = historicoObs(p)
+  const caixa = document.getElementById('modal-obs-hist')
+  caixa.innerHTML = (hist.length || (p.observacao || '').trim())
+    ? hist.map(h => msgObs(h.texto, h.por, h.em, false)).join('') + ((p.observacao || '').trim() ? msgObs(p.observacao, p.observacao_por, p.observacao_em, true) : '')
+    : '<div class="obs-vazio">Nenhum comentário ainda.</div>'
+  document.getElementById('modal-textarea').value = ''
   // Quem escreve: lembra a última pessoa que usou este navegador
   let ultimo = ''
   try { ultimo = localStorage.getItem('fgf_autor_obs') || '' } catch(e) {}
@@ -3621,10 +3666,12 @@ function abrirModal(codigo) {
     <optgroup label="Analistas">${ANALISTAS.map(n => `<option ${n === ultimo ? 'selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>
     <optgroup label="Estagiários">${ESTAGIARIOS.map(n => `<option ${n === ultimo ? 'selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>`
   document.getElementById('modal-obs').style.display = 'flex'
+  caixa.scrollTop = caixa.scrollHeight
+  setTimeout(() => document.getElementById('modal-textarea').focus(), 30)
 }
 
 function fecharModal(e) {
-  if (e && e.target !== document.getElementById('modal-obs')) return
+  if (e && !cliqueForaDaJanela(e, 'modal-obs')) return
   document.getElementById('modal-obs').style.display = 'none'
   modalCodigo = null
 }
@@ -3651,46 +3698,50 @@ async function salvarObservacao() {
   const btn = document.getElementById('btn-salvar-obs')
   const atual = todasPropostas.find(p => String(p.codigo) === String(modalCodigo)) || {}
   const anterior = (atual.observacao || '').trim()
-  if (obs === anterior) { fecharModal(); return }
+  if (!obs) { document.getElementById('modal-textarea').focus(); showToast('Escreva o comentário', 'error'); return }
   const selAutor = document.getElementById('modal-autor')
   const autor = selAutor.value
-  if (obs && !autor) { selAutor.classList.add('faltando'); selAutor.focus(); showToast('Escolha quem está escrevendo a observação', 'error'); return }
-  try { if (autor) localStorage.setItem('fgf_autor_obs', autor) } catch(e) {}
+  if (!autor) { selAutor.classList.add('faltando'); selAutor.focus(); showToast('Escolha quem está escrevendo o comentário', 'error'); return }
+  try { localStorage.setItem('fgf_autor_obs', autor) } catch(e) {}
   btn.disabled = true; btn.textContent = 'Salvando...'
+  const agora = new Date().toISOString()
+  const autorAnterior = anterior ? (obsComAutor(anterior, atual.observacao_por).autor || null) : null
   try {
-    // Agora que a observacao e fixa, "anteriores" guarda a versao que foi
-    // substituida — e o unico momento em que ela muda.
-    // Data/hora do comentário: aparece na frente do texto ("29/10 - ...")
-    const agora = new Date().toISOString()
-    const corpo = { observacao: obs, observacao_em: obs ? agora : null, observacao_por: obs ? autor : null }
-    // A versão substituída leva junto quem tinha escrito
-    const autorAnterior = anterior ? (obsComAutor(anterior, atual.observacao_por).autor || null) : null
-    if (anterior) { corpo.observacoes_anteriores = anterior; corpo.observacao_anterior_por = autorAnterior }
-    const url = `${TABELA()}?codigo=eq.${encodeURIComponent(modalCodigo)}`
+    // ADICIONA, nunca edita: o comentário atual desce para o histórico e o novo
+    // vira o atual. Tudo numa ida só ao banco (função fgf_adicionar_comentario),
+    // para dois colegas comentando ao mesmo tempo não apagarem um ao outro.
+    let r = null
     try {
-      await sb(url, { method: 'PATCH', prefer: 'return=minimal', body: corpo })
+      r = await sb('rpc/fgf_adicionar_comentario', { method: 'POST', body: { p_tabela: TABELA(), p_codigo: String(modalCodigo), p_texto: obs, p_por: autor } })
     } catch(e) {
-      // Banco ainda sem as colunas do autor (SQL não rodado): salva o texto mesmo assim
-      if (!/observacao_por|observacao_anterior_por/.test(String(e.message))) throw e
-      delete corpo.observacao_por; delete corpo.observacao_anterior_por
-      await sb(url, { method: 'PATCH', prefer: 'return=minimal', body: corpo })
-      showToast('Observação salva, mas sem o autor: rode o SQL fgf_autor_observacao.sql', 'error')
+      if (!/fgf_adicionar_comentario|function|404|PGRST202/i.test(String(e.message))) throw e
+      // SQL ainda não rodado: guarda como antes (só 1 comentário anterior) e avisa
+      const corpo = { observacao: obs, observacao_em: agora, observacao_por: autor }
+      if (anterior) { corpo.observacoes_anteriores = anterior; corpo.observacao_anterior_por = autorAnterior }
+      await sb(`${TABELA()}?codigo=eq.${encodeURIComponent(modalCodigo)}`, { method: 'PATCH', prefer: 'return=minimal', body: corpo })
+      showToast('Comentário salvo, mas o histórico completo precisa do SQL fgf_historico_comentarios.sql', 'error')
     }
+    const linha = Array.isArray(r) ? r[0] : r
     const idx = todasPropostas.findIndex(p => String(p.codigo) === String(modalCodigo))
     if (idx !== -1) {
-      if (anterior) { todasPropostas[idx].observacoes_anteriores = anterior; todasPropostas[idx].observacao_anterior_por = autorAnterior }
-      todasPropostas[idx].observacao = obs
-      todasPropostas[idx].observacao_por = obs ? autor : null
-      todasPropostas[idx].observacao_em = obs ? agora : null
+      const p = todasPropostas[idx]
+      if (linha && typeof linha === 'object') {
+        p.observacao = linha.observacao; p.observacao_por = linha.observacao_por; p.observacao_em = linha.observacao_em
+        p.observacoes_anteriores = linha.observacoes_anteriores; p.observacao_anterior_por = linha.observacao_anterior_por
+        p.observacoes_hist = linha.observacoes_hist
+      } else {
+        if (anterior) { p.observacoes_anteriores = anterior; p.observacao_anterior_por = autorAnterior }
+        p.observacao = obs; p.observacao_por = autor; p.observacao_em = agora
+      }
     }
     document.getElementById('modal-obs').style.display = 'none'
     modalCodigo = null
-    showToast('Observação salva!')
+    showToast('Comentário adicionado!')
     renderTabelaPropostas()
   } catch(e) {
     showToast('Erro ao salvar: ' + e.message, 'error')
   } finally {
-    btn.disabled = false; btn.textContent = 'Salvar'
+    btn.disabled = false; btn.textContent = '＋ Adicionar comentário'
   }
 }
 
@@ -3846,7 +3897,7 @@ function abrirModalEtapaLote() {
   abrirModalMudarEtapa([...selecionadas], `${n} proposta${n!==1?'s':''} selecionada${n!==1?'s':''}`, '')
 }
 function fecharModalEtapaProposta(e) {
-  if (e && e.target !== document.getElementById('modal-mudar-etapa')) return
+  if (e && !cliqueForaDaJanela(e, 'modal-mudar-etapa')) return
   document.getElementById('modal-mudar-etapa').style.display = 'none'
   mudarEtapaCodigos = null
 }
@@ -4729,7 +4780,7 @@ function verPropostasDaEtapa(etapa) {
   document.getElementById('modal-etapa').style.display = 'flex'
 }
 function fecharModalEtapa(e) {
-  if (e && e.target !== document.getElementById('modal-etapa')) return
+  if (e && !cliqueForaDaJanela(e, 'modal-etapa')) return
   document.getElementById('modal-etapa').style.display = 'none'
 }
 
